@@ -3,14 +3,14 @@
 // The first look is the picture the comparison made (instant); zoomed in, sharp pictures of
 // what is on screen are drawn by the view engine.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
-import { ui, bump, realAreas, areaLabels, moveTitle, type Pair } from './model';
+import { ui, bump, hlMarks, realAreas, areaLabels, moveTitle, type Pair } from './model';
 import { viewer, pooled, onEngineRestart } from './engines';
 import { fileArg, type EngineClient } from '../engine/rpc';
 import { engineFor, shown as shownOn, backEngine, has, anyHas, opened as openedOn, notOpened, keepPairs, letGoIfHeavy, putWarm, takeWarm, releaseWarm, type Warm } from './viewpool';
 import { SUPERSEDED } from '../engine/rpc';
 import { previewOf, addZone } from './runner';
 import { Icon } from './icons';
-import { paperTint, TINT, type Spot } from './highlight';
+import { paperTint, TINT, inMark, normRect, type Spot } from './highlight';
 import { refade } from './refade';
 
 export type Mode = 'overlay' | 'side' | 'old' | 'new';
@@ -33,6 +33,8 @@ const READY_AFTER = 3000;
 const CUT_AFTER = 8000;
 /** the highlighter's smallest fill (screen pixels): on a whole A0 sheet a 1 mm change is about 1 px */
 const HL_MIN = 24;
+/** Mark area: a drag smaller than this (screen pixels, either side) draws no area - marking goes on */
+const MARK_MIN = 8;
 /** the zoom the user chose (wheel, + / -) on a change, as a share of the zoom the app picked for
  *  it: the next changes are shown that much closer / farther too (a zoom on the whole sheet, with
  *  no change chosen, is not remembered). 0 (whole sheet) forgets it; Esc keeps it */
@@ -473,6 +475,8 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
 
   // the right-click menu belongs to one change: N / P (or another sheet) close it
   useEffect(() => { setMenu(null); }, [ui.area, pair?.id]);
+  // Mark area belongs to the sheet it was started on: another sheet stops it
+  useEffect(() => { markDrag.current = null; if (ui.marking) { ui.marking = false; bump(); } }, [pair?.id]);
 
   // Escape closes the right-click menu (and only that)
   useEffect(() => {
@@ -560,10 +564,13 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     // the highlighter (toolbar / H): the paper inside each change box goes pale yellow - first,
     // under every outline and number tag. A change too small to see on the whole sheet gets a dot
     // of HL_MIN screen pixels round it.
+    // (Mark area: only the changes overlapping the area marked on this sheet - tested on the change's
+    //  own box, so both panes of side by side highlight the same ones)
+    const mark = hlMarks.get(pair.id);
     if (ui.highlight) {
       const spots: Spot[] = [];
       r.areas.forEach((a, i) => {
-        if (a.shift || !real.has(i)) return;
+        if (a.shift || !real.has(i) || !inMark(a.box, mark)) return;
         const pad = 3, bx = back(a);
         let x = v.tx + bx[0] * v.z - pad, y = v.ty + bx[1] * v.z - pad, w = (bx[2] - bx[0]) * v.z + 2 * pad, h = (bx[3] - bx[1]) * v.z + 2 * pad;
         const dot = w < HL_MIN || h < HL_MIN;
@@ -582,6 +589,16 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
         g.globalCompositeOperation = 'darken';
         g.fillStyle = `rgb(${TINT.join(',')})`;
         for (const p of spots) { roundRect(g, p.x, p.y, p.w, p.h, p.dot ? Math.min(p.w, p.h) / 2 : 4); g.fill(); }
+        g.restore();
+      }
+      // the marked area (or the one being drawn): thin grey dots - not the moved view's blue dashes
+      const md = markDrag.current, box = md ? normRect(md[0], md[1], md[2], md[3]) : mark;
+      if (box) {
+        g.save();
+        g.setLineDash([3, 3]);
+        g.lineWidth = 1;
+        g.strokeStyle = 'rgba(80,92,90,0.9)';
+        g.strokeRect(v.tx + box[0] * v.z, v.ty + box[1] * v.z, (box[2] - box[0]) * v.z, (box[3] - box[1]) * v.z);
         g.restore();
       }
     }
@@ -718,13 +735,30 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     const f = Math.pow(1.0018, -e.deltaY * (e.deltaMode === 1 ? 30 : 1));
     zoomAt(e.clientX - rc.left, e.clientY - rc.top, f);
   };
+  /** Mark area: the box being dragged (sheet points: start x, y, now x, y) */
+  const markDrag = useRef<number[] | null>(null);
+  const toSheet = (e: React.PointerEvent | React.MouseEvent) => {
+    const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(), v = view.current;
+    return [(e.clientX - rc.left - v.tx) / v.z, (e.clientY - rc.top - v.ty) / v.z];
+  };
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
     setMenu(null);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    // marking: the left button draws the box (the middle one still moves the sheet)
+    if (ui.marking && e.button === 0 && pair) { const p = toSheet(e); markDrag.current = [p[0], p[1], p[0], p[1]]; return; }
     drag.current = { x: e.clientX, y: e.clientY, tx: view.current.tx, ty: view.current.ty, moved: false };
   };
   const onMove = (e: React.PointerEvent) => {
+    const md = markDrag.current;
+    if (md) {
+      const p = toSheet(e);
+      md[2] = p[0]; md[3] = p[1];
+      // (the quick fill while it moves: the exact tint reads the canvas back - every move would stutter)
+      if (ui.highlight) moved();
+      draw();
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
@@ -752,6 +786,19 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     return best;
   };
   const onUp = (e: React.PointerEvent) => {
+    const md = markDrag.current;
+    if (md) {
+      markDrag.current = null;
+      const p = toSheet(e), z = view.current.z;
+      md[2] = p[0]; md[3] = p[1];
+      // (a click or a tiny drag draws nothing: marking goes on - Esc or the button stops it)
+      if (Math.abs(md[2] - md[0]) * z < MARK_MIN || Math.abs(md[3] - md[1]) * z < MARK_MIN || !pair) { draw(); return; }
+      hlMarks.set(pair.id, normRect(md[0], md[1], md[2], md[3]));
+      ui.marking = false;
+      bump();
+      force((x) => x + 1);
+      return;
+    }
     const d = drag.current;
     drag.current = null;
     if (!d) return;
@@ -760,6 +807,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     if (i >= 0 && i !== ui.area) { ui.area = i; lastArea.current = pair!.id + ':' + i; bump(); force((x) => x + 1); }
   };
   const onDbl = (e: React.MouseEvent) => {
+    if (ui.marking) return;
     const rc = (e.currentTarget as HTMLElement).getBoundingClientRect();
     zoomAt(e.clientX - rc.left, e.clientY - rc.top, e.shiftKey ? 0.5 : 2);
   };
@@ -792,8 +840,9 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
   return (
     <div className="viewer" ref={wrap}>
       {!pair && <div className="viewer-empty">Pick a sheet on the left</div>}
-      <canvas ref={cv} className="vcanvas" style={{ width: paneW, height: size.h, left: 0 }} {...handlers} />
-      {eff === 'side' && <canvas ref={cv2} className="vcanvas" style={{ width: paneW, height: size.h, left: paneW + 2 }} {...handlers} />}
+      <canvas ref={cv} className="vcanvas" style={{ width: paneW, height: size.h, left: 0, cursor: ui.marking ? 'crosshair' : undefined }} {...handlers} />
+      {eff === 'side' && <canvas ref={cv2} className="vcanvas" style={{ width: paneW, height: size.h, left: paneW + 2, cursor: ui.marking ? 'crosshair' : undefined }} {...handlers} />}
+      {pair && ui.marking && <div className="vtag vtag-mark">Drag a box round the part to highlight - Esc stops</div>}
       {eff === 'side' && <div className="vsplit" style={{ left: paneW }} />}
       {pair && eff === 'side' && <><div className="vtag" style={{ left: 10 }}>Old issue</div><div className="vtag" style={{ left: paneW + 12 }}>New issue</div></>}
       {pair && hasOld && hasNew && eff !== 'side' && (eff !== 'overlay' || flicker) && <div className="vtag" style={{ left: 10 }}>{label(showMode(1))}{flicker && eff === 'overlay' ? ' (flicker)' : ''}</div>}

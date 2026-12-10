@@ -113,7 +113,13 @@ export interface UIState {
   skipTiny: boolean;
   /** the change boxes get a faint highlighter fill - easier to spot on a poor screen (remembered) */
   highlight: boolean;
+  /** Mark area: the next left-drag on the sheet draws the box the highlighter keeps to (hlMarks) */
+  marking: boolean;
 }
+/** the highlighter's marked area per sheet (pair id -> [x0, y0, x1, y1], new-sheet points): only the
+ *  changes overlapping it get the yellow (highlight.ts inMark). One sheet only, this comparison only -
+ *  carried to the next sheet, a sheet with no yellow would read as unchanged */
+export const hlMarks = new Map<string, number[]>();
 export interface Toast { id: number; text: string; kind?: 'ok' | 'warn' | 'err'; action?: { label: string; run: () => void }; key?: string }
 
 /** the two sets a stopped BOQ / Documents run was started with: the start screen shows them chosen again (T23) */
@@ -125,7 +131,7 @@ const listeners = new Set<() => void>();
 export const ui: UIState = {
   session: null, selected: null, filter: 'all', search: '', area: -1, showCommon: false,
   settings: { ...DEFAULTS }, engines: 0, theme: 'light', listMode: 'rows', toast: [],
-  panels: allShown(), keys: false, skipTiny: true, highlight: false,
+  panels: allShown(), keys: false, skipTiny: true, highlight: false, marking: false,
   tab: 'drawings', boq: null, docs: null,
 };
 

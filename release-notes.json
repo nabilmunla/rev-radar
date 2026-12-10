@@ -1,4 +1,9 @@
 {
+  "0.6.2": {
+    "New features": [
+      "Drawings: with Highlight on, Mark area (or Shift + H) lets you drag a box round part of a sheet - only the changes in or touching it are highlighted. Clear area highlights the whole sheet again"
+    ]
+  },
   "0.6.1": {
     "Fixes": [
       "BOQ (PDF): a description that runs on to the next page is read as one item when the other issue has it whole with the same words - it was shown as changed, and the item after it too",

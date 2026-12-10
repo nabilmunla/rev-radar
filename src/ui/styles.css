@@ -176,6 +176,7 @@ body.pw-dragging, body.pw-dragging * { cursor: col-resize !important; user-selec
 .viewer-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); }
 .vtag { position: absolute; top: 10px; background: rgba(9, 48, 47, 0.82); color: #fff; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 10px; pointer-events: none; }
 .vtag.new { background: var(--view); } .vtag.removed { background: var(--copper-700); }
+.vtag-mark { left: 50%; transform: translateX(-50%); top: 10px; }
 .vtag-act { pointer-events: auto; max-width: calc(100% - 20px); }
 .vtag-act button.link { color: #fff; text-decoration: underline; font-weight: 700; background: none; border: 0; padding: 0 0 0 4px; cursor: pointer; font: inherit; }
 .vbusy { position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 2px 9px; pointer-events: none; }

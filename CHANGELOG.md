@@ -2,6 +2,13 @@
 
 What changed in each version of Rev Radar (the same notes the app shows after an update).
 
+## 0.6.2
+
+### New features
+
+- Drawings: with Highlight on, Mark area (or Shift + H) lets you drag a box round part of a sheet - only the changes in or touching it are highlighted. Clear area highlights the whole sheet again
+
+
 ## 0.6.1
 
 ### Fixes

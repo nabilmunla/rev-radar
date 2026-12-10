@@ -1,6 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spotMask, tintPaper, TINT, type Spot } from '../src/ui/highlight';
+import { spotMask, tintPaper, TINT, normRect, inMark, type Spot } from '../src/ui/highlight';
+
+test('marked area: a drag either way gives the same box (x0 y0 x1 y1, smallest first)', () => {
+  assert.deepEqual(normRect(50, 80, 10, 20), [10, 20, 50, 80]);
+  assert.deepEqual(normRect(10, 80, 50, 20), [10, 20, 50, 80]);
+  assert.deepEqual(normRect(10, 20, 50, 80), [10, 20, 50, 80]);
+});
+
+test('marked area: a change is highlighted when its box overlaps the area - no area, the whole sheet', () => {
+  const mark = [100, 100, 200, 200];
+  assert.equal(inMark([0, 0, 10, 10], null), true, 'no area: every change');
+  assert.equal(inMark([120, 120, 150, 150], mark), true, 'inside');
+  assert.equal(inMark([180, 180, 260, 260], mark), true, 'part inside');
+  assert.equal(inMark([200, 50, 240, 90], mark), false, 'corner off by a little');
+  assert.equal(inMark([200, 150, 240, 160], mark), true, 'touching the edge');
+  assert.equal(inMark([50, 50, 300, 300], mark), true, 'a box round the whole area');
+  assert.equal(inMark([150, 150, 150, 150], mark), true, 'a box with no size inside');
+  assert.equal(inMark([300, 300, 400, 400], mark), false, 'apart');
+  assert.equal(inMark([0, 120, 90, 130], mark), false, 'apart, to the left');
+});
 
 const px = (...cs: number[][]) => new Uint8ClampedArray(cs.flatMap((c) => [...c, 255]));
 const all = (n: number) => new Uint8Array(n).fill(1);

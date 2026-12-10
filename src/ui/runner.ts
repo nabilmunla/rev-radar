@@ -8,7 +8,7 @@ import { pairByNames, pairByContent, sheetKeyOf, cleanTitle, type SheetRef, type
 import { classifyAreas, sizeKey } from './titleblock';
 import { pairBySheetNo, type ReadPage } from './sheetpair';
 import type { PageToks } from './sheets';
-import { ui, bump, toast, sizeGroup, realAreas, refKey, reviewKey, needsReview, type Pair, type Session, type SetInfo, type ResultR, type Zone, type Manual } from './model';
+import { ui, bump, toast, hlMarks, sizeGroup, realAreas, refKey, reviewKey, needsReview, type Pair, type Session, type SetInfo, type ResultR, type Zone, type Manual } from './model';
 
 /** a sheet still not compared after this long is stopped */
 const watchdogMs = (): number => { try { return Number(localStorage.getItem('rr-watchdog-ms')) || 6 * 60 * 1000; } catch { return 6 * 60 * 1000; } }; // (tests shorten it: localStorage rr-watchdog-ms)
@@ -131,6 +131,8 @@ export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zo
   const s: Session = { id: Math.random().toString(36).slice(2), oldSet, newSet, pairs: [], zones: keep?.zones || [], manual: { hand: [...(keep?.manual?.hand || [])], split: [...(keep?.manual?.split || [])] }, started: performance.now(), phase: 'reading', settings: { ...ui.settings } };
   dropPictures(ui.session);
   ui.session = s; ui.selected = null; ui.area = -1; ui.filter = 'all'; ui.search = '';
+  // (a marked highlighter area belongs to the comparison it was drawn on)
+  hlMarks.clear(); ui.marking = false;
   bump(true);
   try {
     const live = () => my === runId;

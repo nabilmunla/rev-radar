@@ -1,6 +1,6 @@
 // The results screen: sheet list (left), the sheet (middle), what changed (right).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ui, bump, useUI, visiblePairs, textGroups, groupOfArea, leftOver, hasFigures, type SheetGroup, realAreas, stepAreas, tinyFrom, areaSkip, areaLabels, needsReview, statusLabel, onlyTiny, onlyMoves, moveWords, moveTitle, seamTitle, partName, isTiny, keyPrefix, shortKey, toast, STATUS, type Pair, type UIState } from './model';
+import { ui, bump, useUI, hlMarks, visiblePairs, textGroups, groupOfArea, leftOver, hasFigures, type SheetGroup, realAreas, stepAreas, tinyFrom, areaSkip, areaLabels, needsReview, statusLabel, onlyTiny, onlyMoves, moveWords, moveTitle, seamTitle, partName, isTiny, keyPrefix, shortKey, toast, STATUS, type Pair, type UIState } from './model';
 import { rr } from './api';
 import { Icon } from './icons';
 import { usePanels, SidePanel, togglePanel, panelTip } from './PanelSize';
@@ -95,6 +95,25 @@ export function tickGroup(g: SheetGroup) {
 export function toggleHighlight() {
   ui.highlight = !ui.highlight;
   void rr.setSettings({ highlight: ui.highlight });
+  if (!ui.highlight) ui.marking = false;
+  bump();
+}
+
+/** Mark area (Shift + H): the next drag on the sheet draws the box the highlighter keeps to - a new
+ *  box replaces the old one. With the highlighter off it is turned on first. */
+export function markArea() {
+  if (!ui.selected) return;
+  if (!ui.highlight) toggleHighlight();
+  ui.marking = true;
+  bump();
+}
+/** the toolbar button: marking - stop; an area marked - clear it (the whole sheet again); else mark */
+function markButton() {
+  const id = ui.selected;
+  if (!id) return;
+  if (ui.marking) ui.marking = false;
+  else if (hlMarks.has(id)) hlMarks.delete(id);
+  else { markArea(); return; }
   bump();
 }
 
@@ -279,6 +298,7 @@ export function Results() {
       else if (k === '1') setMode('old');
       else if (k === '2') setMode('new');
       else if (k === 'f') toggleFlicker();
+      else if (k === 'h' && e.shiftKey) markArea();
       else if (k === 'h') toggleHighlight();
       else if (k === '0' || k === 'home') viewCmd('fit');
       else if (k === '+' || k === '=') viewCmd('in');
@@ -295,6 +315,8 @@ export function Results() {
       else if (k === 'enter' && !cur()) { e.preventDefault(); startReview(); }
       // Escape: off the change (the whole sheet; a zoom of one's own is kept for the next change),
       // then off the sheet (the overview)
+      // (marking an area: Esc stops only that)
+      else if (k === 'escape' && ui.marking) { ui.marking = false; bump(); }
       else if (k === 'escape') { if (ui.area >= 0) { ui.area = -1; bump(); viewCmd('whole'); } else if (ui.selected) { ui.selected = null; bump(); } }
       else return;
     };
@@ -414,6 +436,11 @@ export function Results() {
               </div>
               <button className={'btn sm flickerbtn' + (flicker ? ' on' : '')} onClick={toggleFlicker} title="Swap old and new over and over in one place: changes jump out (F)"><Icon n="flicker" size={15} /><span className="lbl lbl-opt"> Flicker</span></button>
               <button className={'btn sm hlbtn' + (st.highlight ? ' on' : '')} onClick={toggleHighlight} aria-pressed={st.highlight} title="Fill the change boxes with a faint highlighter colour - easier to spot on a poor screen (H)"><Icon n="highlight" size={15} /><span className="lbl lbl-opt"> Highlight</span></button>
+              {st.highlight && (() => {
+                const marked = hlMarks.has(pair.id);
+                const tip = st.marking ? 'Drag a box round the part of the sheet to highlight - click here or Esc to stop' : marked ? 'Highlight the whole sheet again (only the marked area is highlighted now)' : 'Highlight only the changes in a part of the sheet: drag a box round it (Shift + H)';
+                return <button className={'btn sm markbtn' + (st.marking ? ' on' : '')} onClick={markButton} aria-pressed={st.marking} title={tip}><Icon n={marked && !st.marking ? 'x' : 'mark'} size={15} /><span className="lbl lbl-opt">{marked && !st.marking ? ' Clear area' : ' Mark area'}</span></button>;
+              })()}
               {mode === 'overlay' && !flicker && (
                 <label className="fade" title="Fade what did not change, so the changes stand out (right: fainter)">
                   <span className="lbl lbl-opt">Fade</span>
@@ -484,7 +511,7 @@ function KeysDlg({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   const groups: [string, [string, string][]][] = [
     ['Going through the changes', [['N  or  →', 'next change - after the last one the sheet is ticked off as reviewed (all its changes seen) and the next sheet to review opens. On sheets with bigger changes the tiny ones come last, after one stop (switch: above the list of changes)'], ['P  or  ←', 'previous change'], ['R', 'tick the sheet off now and go on to the next one to review (again: untick)'], ['J / K  or  ↓ / ↑', 'next / previous sheet in the list'], ['Shift+J / Shift+K', 'next / previous changed sheet'], ['Enter', 'start the review (from the overview)'], ['Esc', 'whole sheet; again: back to the overview']]],
-    ['Looking', [['O', 'overlay: removed red, added blue'], ['S', 'side by side'], ['1 / 2', 'the old / the new issue alone'], ['F', 'flicker: old and new in turn'], ['H', 'highlight: a faint fill in the change boxes'], ['0', 'whole sheet'], ['+ / -', 'zoom in / out (or the mouse wheel; drag to move)']]],
+    ['Looking', [['O', 'overlay: removed red, added blue'], ['S', 'side by side'], ['1 / 2', 'the old / the new issue alone'], ['F', 'flicker: old and new in turn'], ['H', 'highlight: a faint fill in the change boxes'], ['Shift+H', 'highlight only the changes in a part of the sheet: drag a box round it (again: a new box)'], ['0', 'whole sheet'], ['+ / -', 'zoom in / out (or the mouse wheel; drag to move)']]],
     ['Room on screen', [['[', 'hide / show the list (or its tab at the edge)'], [']', 'hide / show the details'], ['Drag an edge', 'make the list or the details wider or narrower - double-click it for the normal width'], ['?', 'this list']]],
   ];
   return (
