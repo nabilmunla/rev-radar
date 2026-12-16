@@ -2,6 +2,13 @@
 
 What changed in each version of Rev Radar (the same notes the app shows after an update).
 
+## 0.6.4
+
+### Fixes
+
+- Drawings: Ctrl + Z takes back the last cloud or highlighter box you drew or removed (again for the one before), Ctrl + Y redoes - in 0.6.3 a mark once drawn could only be right-clicked off
+
+
 ## 0.6.3
 
 ### New features

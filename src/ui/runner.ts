@@ -715,21 +715,43 @@ export const planToPairPublic = (p: PairPlan, i: number) => planToPair(p, i);
 
 /** the marks drawn by hand on a sheet */
 export const marksOf = (p: Pair | null | undefined): HandMark[] => (p && ui.session?.marks[markKey(p)]) || [];
-/** a mark drawn on a sheet (kept with the comparison) */
+/** one mark drawn or taken off: a sheet's list before and after, for Ctrl+Z / Ctrl+Y */
+interface MarkStep { session: string; k: string; sheet: string; what: string; before: HandMark[]; after: HandMark[] }
+const markUndo: MarkStep[] = [], markRedo: MarkStep[] = [];
+const MARK_STEPS = 50;
+function putMarks(s: Session, k: string, list: HandMark[]) {
+  if (list.length) s.marks[k] = list; else delete s.marks[k];
+  void remember(s); bump();
+}
+function markStep(s: Session, p: Pair, k: string, what: string, after: HandMark[]): MarkStep {
+  const st: MarkStep = { session: s.id, k, sheet: p.key, what, before: s.marks[k] || [], after };
+  markUndo.push(st); if (markUndo.length > MARK_STEPS) markUndo.shift();
+  markRedo.length = 0;
+  putMarks(s, k, after);
+  return st;
+}
+/** a mark drawn on a sheet (kept with the comparison); Ctrl+Z takes it back */
 export function addMark(p: Pair, m: HandMark) {
   const s = ui.session, k = markKey(p);
   if (!s || !k) return;
-  s.marks[k] = [...(s.marks[k] || []), m];
-  void remember(s); bump();
+  markStep(s, p, k, m.kind === 'cloud' ? 'cloud' : 'highlighter box', [...(s.marks[k] || []), m]);
 }
-/** a mark taken off (right-click), with Undo */
+/** a mark taken off (right-click), with Undo (and Ctrl+Z) */
 export function removeMark(p: Pair, i: number) {
   const s = ui.session, k = markKey(p);
   const list = s?.marks[k];
   if (!s || !list?.[i]) return;
-  const m = list[i];
-  const rest = list.filter((_, j) => j !== i);
-  if (rest.length) s.marks[k] = rest; else delete s.marks[k];
-  void remember(s); bump();
-  toast(m.kind === 'cloud' ? 'Cloud removed' : 'Highlighter box removed', undefined, 8000, { label: 'Undo', run: () => { s.marks[k] = [...(s.marks[k] || []), m]; void remember(s); bump(); } });
+  const what = list[i].kind === 'cloud' ? 'cloud' : 'highlighter box';
+  const st = markStep(s, p, k, what + ' removal', list.filter((_, j) => j !== i));
+  toast(what === 'cloud' ? 'Cloud removed' : 'Highlighter box removed', undefined, 8000, { label: 'Undo', run: () => { if (markUndo[markUndo.length - 1] === st) undoMark(); } });
+}
+/** Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z): the last mark drawn or taken off, back or again - this comparison's only */
+export function undoMark(redo = false) {
+  const s = ui.session, from = redo ? markRedo : markUndo, to = redo ? markUndo : markRedo;
+  while (from.length && from[from.length - 1].session !== s?.id) from.pop();
+  const st = from.pop();
+  if (!s || !st) { toast(redo ? 'Nothing to redo' : 'Nothing to undo - Ctrl + Z takes back the clouds and highlighter boxes you drew or removed', 'ok', 3500, undefined, 'markundo'); return; }
+  to.push(st);
+  putMarks(s, st.k, redo ? st.after : st.before);
+  toast(`${redo ? 'Redone' : 'Undone'}: ${st.what} on ${st.sheet}`, 'ok', 3500, undefined, 'markundo');
 }

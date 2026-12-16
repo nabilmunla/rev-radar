@@ -8,7 +8,7 @@ import { HScroll } from './Scroller';
 import { Viewer, viewCmd, viewBox, type Mode, type NextUp } from './Viewer';
 import { warmOpen } from './viewpool';
 import { fileArg } from '../engine/rpc';
-import { prioritise, rerun, stop, resume, clearZones, remember, pairByHand, unpair, zonesOver, removeZones, onRerun } from './runner';
+import { prioritise, rerun, stop, resume, clearZones, remember, pairByHand, unpair, zonesOver, removeZones, onRerun, undoMark } from './runner';
 import { describe, kindOf, exportExcel, exportPdf } from './exporting';
 import type { TextChange } from '../engine/textdiff';
 
@@ -275,7 +275,10 @@ export function Results() {
       const t = e.target as HTMLElement;
       if (t?.closest('textarea, select, [contenteditable]') || (t?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((t as HTMLInputElement).type))) return;
       if (t?.tagName === 'INPUT' && (t as HTMLInputElement).type === 'range' && e.key.startsWith('Arrow')) return;
-      if (document.querySelector('.scrim') || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (document.querySelector('.scrim')) return;
+      // Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z): the clouds and highlighter boxes drawn or taken off (by the key's place too)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) { e.preventDefault(); undoMark(e.code === 'KeyY' || e.shiftKey); return; }
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (t?.tagName === 'INPUT') t.blur();
       // [ and ] by the key's place as well: on other keyboard layouts they are not those letters
       const k = e.code === 'BracketLeft' ? '[' : e.code === 'BracketRight' ? ']' : e.key.toLowerCase();
@@ -428,8 +431,8 @@ export function Results() {
               <button className={'btn sm flickerbtn' + (flicker ? ' on' : '')} onClick={toggleFlicker} title="Swap old and new over and over in one place: changes jump out (F)"><Icon n="flicker" size={15} /><span className="lbl lbl-opt"> Flicker</span></button>
               <button className={'btn sm hlbtn' + (st.highlight ? ' on' : '')} onClick={toggleHighlight} aria-pressed={st.highlight} title="Fill the change boxes with a faint highlighter colour - easier to spot on a poor screen (H)"><Icon n="highlight" size={15} /><span className="lbl lbl-opt"> Highlight</span></button>
               <div className="seg markseg">
-                <button className={'markbtn' + (st.marking === 'cloud' ? ' on' : '')} disabled={!pair.neu} onClick={() => startMarking('cloud')} aria-pressed={st.marking === 'cloud'} title={!pair.neu ? 'Marks go on the new issue - this sheet is only in the old one' : st.marking === 'cloud' ? 'Drag a box round the part to cloud - click here or Esc to stop' : 'Draw a revision cloud of your own: drag a box round a part of the sheet (Shift + C). Right-click it to remove it. It goes into the clouded PDF'}><Icon n="cloud" size={15} /><span className="lbl lbl-opt"> Cloud</span></button>
-                <button className={'markbtn' + (st.marking === 'hl' ? ' on' : '')} disabled={!pair.neu} onClick={() => startMarking('hl')} aria-pressed={st.marking === 'hl'} title={!pair.neu ? 'Marks go on the new issue - this sheet is only in the old one' : st.marking === 'hl' ? 'Drag a box round the part to highlight - click here or Esc to stop' : 'Highlight a part of the sheet yourself: drag a box round it (Shift + H). Right-click it to remove it. It goes into the clouded PDF'}><Icon n="mark" size={15} /><span className="lbl lbl-opt"> Highlighter</span></button>
+                <button className={'markbtn' + (st.marking === 'cloud' ? ' on' : '')} disabled={!pair.neu} onClick={() => startMarking('cloud')} aria-pressed={st.marking === 'cloud'} title={!pair.neu ? 'Marks go on the new issue - this sheet is only in the old one' : st.marking === 'cloud' ? 'Drag a box round the part to cloud - click here or Esc to stop' : 'Draw a revision cloud of your own: drag a box round a part of the sheet (Shift + C). Right-click it to remove it; Ctrl + Z undoes. It goes into the clouded PDF'}><Icon n="cloud" size={15} /><span className="lbl lbl-opt"> Cloud</span></button>
+                <button className={'markbtn' + (st.marking === 'hl' ? ' on' : '')} disabled={!pair.neu} onClick={() => startMarking('hl')} aria-pressed={st.marking === 'hl'} title={!pair.neu ? 'Marks go on the new issue - this sheet is only in the old one' : st.marking === 'hl' ? 'Drag a box round the part to highlight - click here or Esc to stop' : 'Highlight a part of the sheet yourself: drag a box round it (Shift + H). Right-click it to remove it; Ctrl + Z undoes. It goes into the clouded PDF'}><Icon n="mark" size={15} /><span className="lbl lbl-opt"> Highlighter</span></button>
               </div>
               {mode === 'overlay' && !flicker && (
                 <label className="fade" title="Fade what did not change, so the changes stand out (right: fainter)">
@@ -501,7 +504,7 @@ function KeysDlg({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   const groups: [string, [string, string][]][] = [
     ['Going through the changes', [['N  or  →', 'next change - after the last one the sheet is ticked off as reviewed (all its changes seen) and the next sheet to review opens. On sheets with bigger changes the tiny ones come last, after one stop (switch: above the list of changes)'], ['P  or  ←', 'previous change'], ['R', 'tick the sheet off now and go on to the next one to review (again: untick)'], ['J / K  or  ↓ / ↑', 'next / previous sheet in the list'], ['Shift+J / Shift+K', 'next / previous changed sheet'], ['Enter', 'start the review (from the overview)'], ['Esc', 'whole sheet; again: back to the overview']]],
-    ['Looking', [['O', 'overlay: removed red, added blue'], ['S', 'side by side'], ['1 / 2', 'the old / the new issue alone'], ['F', 'flicker: old and new in turn'], ['H', 'highlight: a faint fill in the change boxes'], ['Shift+C / Shift+H', 'draw your own cloud / highlighter box: drag a box round a part of the sheet (right-click it to remove it)'], ['0', 'whole sheet'], ['+ / -', 'zoom in / out (or the mouse wheel; drag to move)']]],
+    ['Looking', [['O', 'overlay: removed red, added blue'], ['S', 'side by side'], ['1 / 2', 'the old / the new issue alone'], ['F', 'flicker: old and new in turn'], ['H', 'highlight: a faint fill in the change boxes'], ['Shift+C / Shift+H', 'draw your own cloud / highlighter box: drag a box round a part of the sheet (right-click it to remove it)'], ['Ctrl+Z / Ctrl+Y', 'undo / redo the last cloud or highlighter box drawn or removed'], ['0', 'whole sheet'], ['+ / -', 'zoom in / out (or the mouse wheel; drag to move)']]],
     ['Room on screen', [['[', 'hide / show the list (or its tab at the edge)'], [']', 'hide / show the details'], ['Drag an edge', 'make the list or the details wider or narrower - double-click it for the normal width'], ['?', 'this list']]],
   ];
   return (

@@ -1,4 +1,9 @@
 {
+  "0.6.4": {
+    "Fixes": [
+      "Drawings: Ctrl + Z takes back the last cloud or highlighter box you drew or removed (again for the one before), Ctrl + Y redoes - in 0.6.3 a mark once drawn could only be right-clicked off"
+    ]
+  },
   "0.6.3": {
     "New features": [
       "Drawings: mark a sheet yourself - Cloud (Shift + C) or Highlighter (Shift + H), then drag a box. Marks are kept with the comparison and go into the clouded PDF; right-click one to remove it",
