@@ -90,10 +90,12 @@ The sheet view
   Highlight (toolbar, H): the paper in every change box turns pale yellow, and a change too small
   to see on the whole sheet gets a yellow dot - easier to spot on a poor screen. The lines keep
   their colour. Remembered until you switch it off.
-  Mark area (beside Highlight when it is on; Shift+H): drag a box round a part of the sheet and
-  only the changes in or touching that box are highlighted - the rest keep their boxes, without the
-  yellow. Clear area highlights the whole sheet again. The box is for that sheet only, while the
-  comparison is open.
+  Your own marks: Cloud (Shift+C) or Highlighter (Shift+H) on the toolbar, then drag a box round a
+  part of the sheet - a purple revision cloud or a yellow highlighter box goes there (one box each
+  press; Esc stops; while marking, the middle mouse button moves the sheet). Right-click one to
+  remove it (with Undo). Marks are kept with the comparison: open it again from the Recent list (the
+  last 12) or pick the same folders again and they are back - unless the new sheet was issued again since (then they are taken off, and a
+  message says so). They go into the clouded PDF, and a marked sheet is in it even with no changes.
   "Show N hidden (title block / ...)" brings back the changes that don't count (on every
   sheet); they are lettered:
   T title block, C old cloud, D dashes redrawn, X a spot you left out.
@@ -106,7 +108,7 @@ Keys (? shows them all):
        R  ticked off, next sheet       J / K  next / previous sheet     Enter  start review
        In the search box: Enter opens the first sheet found, Esc clears it.
        O  overlay   S  side by side   1  old   2  new   F  flicker   H  highlight
-       Shift+H  highlight only a marked area (drag a box; Esc stops marking)
+       Shift+C / Shift+H  your own cloud / highlighter box (drag a box; Esc stops)
        0  whole sheet   + / -  zoom    [ / ]  hide / show the list / the details
        Esc  off the change (whole sheet), again: all the sheets (counts and exports)
 Mouse: wheel = zoom, drag = move.
@@ -122,6 +124,7 @@ Exports (top bar)
 -----------------
   Clouded PDF   the changed and new sheets of the new issue with numbered clouds round every
                 change (a new sheet: one cloud round the whole drawing), plus summary pages.
+                Your own marks go in too: purple clouds and yellow highlighter, not numbered.
                 One sheet: "This sheet as clouded PDF" on the right. A very big set (around
                 170+ A0 sheets) is written as several files: "... (part 1).pdf", "(part 2)"...
                 A sheet that can't be read is left out and named in a message.

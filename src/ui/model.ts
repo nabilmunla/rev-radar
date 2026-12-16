@@ -78,6 +78,8 @@ export interface Session {
   zones: Zone[];
   /** pairs made or split by hand (file + page of the old and the new sheet), kept for reopening */
   manual: Manual;
+  /** clouds and highlighter boxes drawn by hand, by the new sheet (marks.ts markKey), kept for reopening */
+  marks: import('./marks').MarkSet;
   started: number;
   finished?: number;
   phase: 'reading' | 'pairing' | 'comparing' | 'done' | 'stopped';
@@ -113,13 +115,9 @@ export interface UIState {
   skipTiny: boolean;
   /** the change boxes get a faint highlighter fill - easier to spot on a poor screen (remembered) */
   highlight: boolean;
-  /** Mark area: the next left-drag on the sheet draws the box the highlighter keeps to (hlMarks) */
-  marking: boolean;
+  /** Cloud / Highlighter (marks.ts): the next left-drag on the sheet draws a mark of this kind */
+  marking: null | 'cloud' | 'hl';
 }
-/** the highlighter's marked area per sheet (pair id -> [x0, y0, x1, y1], new-sheet points): only the
- *  changes overlapping it get the yellow (highlight.ts inMark). One sheet only, this comparison only -
- *  carried to the next sheet, a sheet with no yellow would read as unchanged */
-export const hlMarks = new Map<string, number[]>();
 export interface Toast { id: number; text: string; kind?: 'ok' | 'warn' | 'err'; action?: { label: string; run: () => void }; key?: string }
 
 /** the two sets a stopped BOQ / Documents run was started with: the start screen shows them chosen again (T23) */
@@ -131,7 +129,7 @@ const listeners = new Set<() => void>();
 export const ui: UIState = {
   session: null, selected: null, filter: 'all', search: '', area: -1, showCommon: false,
   settings: { ...DEFAULTS }, engines: 0, theme: 'light', listMode: 'rows', toast: [],
-  panels: allShown(), keys: false, skipTiny: true, highlight: false, marking: false,
+  panels: allShown(), keys: false, skipTiny: true, highlight: false, marking: null,
   tab: 'drawings', boq: null, docs: null,
 };
 

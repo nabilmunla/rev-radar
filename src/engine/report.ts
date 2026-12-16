@@ -18,7 +18,19 @@ export interface ExportSheet {
   /** dashed: a view moved on the sheet (blue); 'stretched': a part made longer / shorter (orange) - an
    *  outline, as in the viewer, not a cloud: its seam is a change of its own (RR-034) */
   areas: { box: number[]; n: number; note: string; dim?: boolean; dashed?: boolean | 'stretched' }[];
+  /** marked by hand (0.6.3): a purple cloud or a yellow highlighter box, page space as shown - apart
+   *  from the areas, so the change numbers and counts stay the comparison's own */
+  marks?: HandMarkOut[];
 }
+export interface HandMarkOut { kind: 'cloud' | 'hl'; box: number[] }
+
+/** the hand marks' colours (the viewer draws them the same) */
+export const MARK_CLOUD = [142, 63, 176] as const;
+export const MARK_HL = [255, 226, 64] as const;
+/** the summary page's line when the PDF holds hand marks */
+export const MARK_LEGEND = 'Purple clouds and yellow highlighter were marked by hand, not found by the comparison.';
+/** PDF blend mode Multiply (PDFium's numbering): the highlighter darkens nothing that is ink */
+const BLEND_MULTIPLY = 1;
 
 const invert = (m: number[]) => {
   const [a, b, c, d, e, f] = m;
@@ -47,7 +59,7 @@ export function exportReport(sheets: ExportSheet[], out: string, title: string, 
   // (beyond plain ASCII - ², ³, µ, accents - the standard font's encoding in PDFium is not to be
   // trusted: such text goes to the PC's font)
   try {
-    if (summary) pages += summaryPages(D, title, summary, uni?.font || 0);
+    if (summary) pages += summaryPages(D, title, summary, uni?.font || 0, sheets.some((s) => s.marks?.length) ? MARK_LEGEND : '');
     let at = pages;
     for (const s of sheets) {
       if (done > 0 && pf.heapBytes() > PART_BUDGET) break;
@@ -72,6 +84,9 @@ export function exportReport(sheets: ExportSheet[], out: string, title: string, 
       const inv = invert(R.affine(p, w, h));
       const big = Math.max(w, h);
       const lw = Math.max(1.2, big / 1400);
+      // the hand highlighter first: under every cloud (a Highlight markup, drawn multiplied - every
+      // viewer shows the ink through it, and it can be selected and deleted like any markup)
+      for (const m of s.marks || []) if (m.kind === 'hl') highlight(p, m.box);
       for (const a of s.areas) {
         const pad = lw * 4;
         const c1 = ap(inv, a.box[0] - pad, a.box[1] - pad), c2 = ap(inv, a.box[2] + pad, a.box[3] + pad);
@@ -131,9 +146,56 @@ export function exportReport(sheets: ExportSheet[], out: string, title: string, 
           q.FPDFPage_CloseAnnot(tag);
         }
       }
+      // hand clouds last: purple, no number
+      for (const m of s.marks || []) if (m.kind === 'cloud') handCloud(p, m.box);
       q.FPDF_ClosePage(p);
       at++;
       pages++;
+
+      function highlight(pg: number, bx: number[]) {
+        // corners as shown -> user space; quad points TL, TR, BL, BR (the order viewers draw)
+        const c = [ap(inv, bx[0], bx[1]), ap(inv, bx[2], bx[1]), ap(inv, bx[0], bx[3]), ap(inv, bx[2], bx[3])];
+        const an = q.FPDFPage_CreateAnnot(pg, 9);
+        if (!an) return;
+        const qp = R.malloc(32);
+        new Float32Array(R.heap().HEAPU8.buffer, qp, 8).set(c.flat());
+        q.FPDFAnnot_AppendAttachmentPoints(an, qp);
+        R.free(qp);
+        const xs = c.map((u) => u[0]), ys = c.map((u) => u[1]);
+        const F = new Float32Array(R.heap().HEAPU8.buffer, rect, 4);
+        F[0] = Math.min(...xs); F[1] = Math.max(...ys); F[2] = Math.max(...xs); F[3] = Math.min(...ys);
+        q.FPDFAnnot_SetRect(an, rect);
+        q.FPDFAnnot_SetColor(an, 0, MARK_HL[0], MARK_HL[1], MARK_HL[2], 255);
+        q.FPDFAnnot_SetFlags(an, 4);
+        setStr(an, 'Contents', 'Marked by hand (highlighter)');
+        setStr(an, 'T', 'Rev Radar');
+        setStr(an, 'Subj', 'Mark');
+        q.EPDFAnnot_GenerateAppearanceWithBlend(an, BLEND_MULTIPLY);
+        q.FPDFPage_CloseAnnot(an);
+      }
+      function handCloud(pg: number, bx: number[]) {
+        const c1 = ap(inv, bx[0], bx[1]), c2 = ap(inv, bx[2], bx[3]);
+        const l = Math.min(c1[0], c2[0]), r = Math.max(c1[0], c2[0]), b = Math.min(c1[1], c2[1]), t = Math.max(c1[1], c2[1]);
+        const an = q.FPDFPage_CreateAnnot(pg, 15);
+        if (!an) return;
+        const pts = cloud(l, b, r, t, Math.max(lw * 5, Math.min(r - l, t - b) / 6 > lw * 5 ? lw * 6 : lw * 4));
+        const pp = R.malloc(pts.length * 4);
+        new Float32Array(R.heap().HEAPU8.buffer, pp, pts.length).set(pts);
+        q.FPDFAnnot_AddInkStroke(an, pp, pts.length / 2);
+        R.free(pp);
+        const F = new Float32Array(R.heap().HEAPU8.buffer, rect, 4);
+        const e = lw * 8;
+        F[0] = l - e; F[1] = t + e; F[2] = r + e; F[3] = b - e;
+        q.FPDFAnnot_SetRect(an, rect);
+        q.FPDFAnnot_SetColor(an, 0, MARK_CLOUD[0], MARK_CLOUD[1], MARK_CLOUD[2], 255);
+        q.FPDFAnnot_SetBorder(an, 0, 0, lw);
+        q.FPDFAnnot_SetFlags(an, 4);
+        setStr(an, 'Contents', 'Marked by hand');
+        setStr(an, 'T', 'Rev Radar');
+        setStr(an, 'Subj', 'Mark');
+        try { q.EPDFAnnot_GenerateAppearance(an); } catch { /* viewer draws it */ }
+        q.FPDFPage_CloseAnnot(an);
+      }
     }
     if (!pages) return { pages, bytes: 0, done, skipped }; // nothing could be read: no empty file
     const bytes = save(D, out);
@@ -236,7 +298,7 @@ const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]+(?:[\s\d.,_-]+[\u0590-\u0
 const visual = (s: string) => s.replace(RTL, (m) => [...m].reverse().join(''));
 
 /** summary table pages (A3 landscape) */
-function summaryPages(D: number, title: string, rows: string[][], uniFont: number): number {
+function summaryPages(D: number, title: string, rows: string[][], uniFont: number, legend = ''): number {
   const R = pf.raw();
   const q = R.q;
   const W = 1190.55, H = 841.89, M = 40;
@@ -248,7 +310,9 @@ function summaryPages(D: number, title: string, rows: string[][], uniFont: numbe
     const p = q.FPDFPage_New(D, k, W, H);
     let y = H - M;
     text(p, title + (n > 1 ? `  (${k + 1}/${n})` : ''), M, y - 16, 16, true, [9, 48, 47]);
-    y -= 40;
+    // (hand marks in this PDF: what the purple and the yellow are - on the first page)
+    if (legend && k === 0) text(p, legend, M, y - 31, 8.5, false, [MARK_CLOUD[0], MARK_CLOUD[1], MARK_CLOUD[2]]);
+    y -= legend && k === 0 ? 46 : 40;
     const head = rows[0];
     const body = rows.slice(1 + k * perPage, 1 + (k + 1) * perPage);
     for (const [ri, r] of [head, ...body].entries()) {

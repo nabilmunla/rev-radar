@@ -74,7 +74,7 @@ export function Home({ kind = 'pdf' }: { kind?: Kind }) {
     await startSession(
       { label: sideLabels(o.paths, n.paths)[0], paths: o.paths, recursive: o.recursive, files: o.files },
       { label: sideLabels(o.paths, n.paths)[1], paths: n.paths, recursive: n.recursive, files: n.files },
-      keep ? { zones: keep.zones, reviewed: keep.reviewed, manual: keep.manual } : undefined,
+      keep ? { zones: keep.zones, reviewed: keep.reviewed, manual: keep.manual, marks: keep.marks } : undefined,
     );
   };
 

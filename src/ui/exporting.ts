@@ -4,6 +4,7 @@ import { rr } from './api';
 import { freshExporter, closeExporter, exporter } from './engines';
 import { ui, realAreas, areaLabels, statusLabel, movedNote, moveWords, seamTitle, where, plainError, toast, bump, textGroups, groupOfArea, isFigText, type Pair, type AreaR } from './model';
 import { writeXlsx, type XCell } from './xlsxwrite';
+import { markKey } from './marks';
 
 /** what Stop takes away: the parts this run finished and the half-written one (its .part.pdf) - never the file the
  *  part being written will become: until it is finished that name is a file of an earlier export (ritual 19 Nov) */
@@ -148,8 +149,11 @@ export async function exportPdf(which: 'changed' | 'all' | 'one', one?: Pair) {
 async function writePdf(which: 'changed' | 'all' | 'one', one?: Pair) {
   const s = ui.session;
   if (!s) return;
-  // the changed sheets - and the new ones (a drawing nobody has seen yet is the biggest change)
-  const list = which === 'one' && one ? [one] : s.pairs.filter((p) => p.neu && (which === 'all' ? true : p.status === 'changed' || p.status === 'new'));
+  // the changed sheets - and the new ones (a drawing nobody has seen yet is the biggest change) - and
+  // any sheet marked by hand (0.6.3: he marked it to send it on)
+  const handOf = (p: Pair) => s.marks[markKey(p)] || [];
+  const list = which === 'one' && one ? [one] : s.pairs.filter((p) => p.neu && (which === 'all' ? true : p.status === 'changed' || p.status === 'new' || handOf(p).length > 0));
+  const handN = list.reduce((n, p) => n + handOf(p).length, 0);
   if (!list.length) { toast('No changed sheets to export yet', 'warn'); return; }
   const out = await savePath({ title: 'Save the marked-up PDF', defaultPath: `Rev Radar - ${which === 'one' ? safe(one!.key) : safe(s.newSet.label)} - changes ${stamp()}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (!out) return;
@@ -159,7 +163,7 @@ async function writePdf(which: 'changed' | 'all' | 'one', one?: Pair) {
     const m = 12 * 72 / 25.4;
     const areas = p.status === 'new' && p.neu ? [{ box: [m, m, p.neu.w - m, p.neu.h - m], n: 0, note: 'New sheet - not in the old issue' }]
       : p.result ? realAreas(p).map((k) => ({ box: p.result!.areas[k].box, n: Number(lab[k]), note: `Change ${lab[k]}: ${describe(p.result!.areas[k])}`, ...(p.result!.areas[k].shift ? { dashed: p.result!.areas[k].shift!.stretched ? 'stretched' as const : true } : {}) })) : [];
-    return { path: p.neu!.file, page: p.neu!.page, name: p.key, areas };
+    return { path: p.neu!.file, page: p.neu!.page, name: p.key, areas, marks: handOf(p) };
   });
   // (the summary page lists the whole set - not for a single sheet)
   const summary: string[][] | null = which === 'one' ? null : [['Sheet', 'Title', 'Status', 'Changes', 'Reviewed', 'Note', 'Old file', 'New file']];
@@ -202,7 +206,9 @@ async function writePdf(which: 'changed' | 'all' | 'one', one?: Pair) {
     // (sheets with nothing new to show are on the summary page only - say so)
     const out1 = which === 'one' ? [] : s.pairs.filter((p) => p.status === 'error' || p.status === 'removed');
     const notIn = out1.length ? ` - ${[out1.filter((p) => p.status === 'removed').length && `${out1.filter((p) => p.status === 'removed').length} removed`, out1.filter((p) => p.status === 'error').length && `${out1.filter((p) => p.status === 'error').length} that could not be compared`].filter(Boolean).join(' and ')} only listed on the summary page` : '';
-    toast(`Saved ${pages} page${pages === 1 ? '' : 's'} (${(bytes / 1e6).toFixed(1)} MB)${parts}${note}${notIn}`, 'ok', note || parts || notIn ? 9000 : 4500);
+    // (marks kept from an earlier session go out too: say how many)
+    const hand = handN ? ` - includes ${handN} mark${handN === 1 ? '' : 's'} drawn by hand` : '';
+    toast(`Saved ${pages} page${pages === 1 ? '' : 's'} (${(bytes / 1e6).toFixed(1)} MB)${hand}${parts}${note}${notIn}`, 'ok', note || parts || notIn || hand ? 9000 : 4500);
     if (skipped.length) toast(`${skipped.length} sheet${skipped.length === 1 ? '' : 's'} could not be read and ${skipped.length === 1 ? 'is' : 'are'} not in the PDF: ${skipped.slice(0, 3).join('; ')}${skipped.length > 3 ? ' …' : ''}`, 'warn', 15000);
     if (files.length) void rr.openPath(files[0]);
   } catch (e) {

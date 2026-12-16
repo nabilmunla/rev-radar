@@ -8,7 +8,8 @@ import { pairByNames, pairByContent, sheetKeyOf, cleanTitle, type SheetRef, type
 import { classifyAreas, sizeKey } from './titleblock';
 import { pairBySheetNo, type ReadPage } from './sheetpair';
 import type { PageToks } from './sheets';
-import { ui, bump, toast, hlMarks, sizeGroup, realAreas, refKey, reviewKey, needsReview, type Pair, type Session, type SetInfo, type ResultR, type Zone, type Manual } from './model';
+import { restoreMarks, markKey, type HandMark, type MarkSet } from './marks';
+import { ui, bump, toast, sizeGroup, realAreas, refKey, reviewKey, needsReview, type Pair, type Session, type SetInfo, type ResultR, type Zone, type Manual } from './model';
 
 /** a sheet still not compared after this long is stopped */
 const watchdogMs = (): number => { try { return Number(localStorage.getItem('rr-watchdog-ms')) || 6 * 60 * 1000; } catch { return 6 * 60 * 1000; } }; // (tests shorten it: localStorage rr-watchdog-ms)
@@ -118,7 +119,7 @@ async function sheetsOf(files: FileItem[], s: Session, which: string, live: () =
 
 let runId = 0;
 
-export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zones?: Zone[]; manual?: Manual; reviewed?: string[] }) {
+export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zones?: Zone[]; manual?: Manual; reviewed?: string[]; marks?: MarkSet }) {
   endRuns(); // (DECISIONS 148c: what runs for the session on screen ends first - every caller)
   const my = ++runId;
   // the same two issues compared before (picked again, not opened from Recent): what was done
@@ -126,13 +127,12 @@ export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zo
   if (!keep) {
     const r = await recentFor(oldSet, newSet);
     if (my !== runId) return;
-    if (r) keep = { zones: r.zones, manual: r.manual, reviewed: r.reviewed };
+    if (r) keep = { zones: r.zones, manual: r.manual, reviewed: r.reviewed, marks: r.marks };
   }
-  const s: Session = { id: Math.random().toString(36).slice(2), oldSet, newSet, pairs: [], zones: keep?.zones || [], manual: { hand: [...(keep?.manual?.hand || [])], split: [...(keep?.manual?.split || [])] }, started: performance.now(), phase: 'reading', settings: { ...ui.settings } };
+  const s: Session = { id: Math.random().toString(36).slice(2), oldSet, newSet, pairs: [], zones: keep?.zones || [], manual: { hand: [...(keep?.manual?.hand || [])], split: [...(keep?.manual?.split || [])] }, marks: {}, started: performance.now(), phase: 'reading', settings: { ...ui.settings } };
   dropPictures(ui.session);
   ui.session = s; ui.selected = null; ui.area = -1; ui.filter = 'all'; ui.search = '';
-  // (a marked highlighter area belongs to the comparison it was drawn on)
-  hlMarks.clear(); ui.marking = false;
+  ui.marking = null;
   bump(true);
   try {
     const live = () => my === runId;
@@ -161,6 +161,10 @@ export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zo
       }
       if (reissued.length) toast(`${reissued.length} sheet${reissued.length === 1 ? ' was' : 's were'} issued again since you ticked ${reissued.length === 1 ? 'it' : 'them'} off (${reissued.slice(0, 3).join(', ')}${reissued.length > 3 ? ' …' : ''}) - not ticked any more`, 'warn', 12000);
     }
+    // hand marks: back on the same new sheets; a sheet issued again since loses them - and is named
+    const back = restoreMarks(keep?.marks, s.pairs);
+    s.marks = back.marks;
+    if (back.reissued.length) toast(`Your marks on ${back.reissued.length} sheet${back.reissued.length === 1 ? ' were' : 's were'} taken off: ${back.reissued.length === 1 ? 'it was' : 'they were'} issued again since (${back.reissued.slice(0, 3).join(', ')}${back.reissued.length > 3 ? ' …' : ''})`, 'warn', 12000);
     s.phase = 'comparing'; s.note = '';
     // (the overview of all sheets first: they fill in as they are compared)
     ui.selected = null;
@@ -605,7 +609,7 @@ export function clearZones() {
 
 // ---------------------------------------------------------------- recent comparisons
 
-export interface Recent { old: { paths: string[]; recursive: boolean }; neu: { paths: string[]; recursive: boolean }; when: number; label: string; counts?: Record<string, number>; zones?: Zone[]; reviewed?: string[]; manual?: Manual }
+export interface Recent { old: { paths: string[]; recursive: boolean }; neu: { paths: string[]; recursive: boolean }; when: number; label: string; counts?: Record<string, number>; zones?: Zone[]; reviewed?: string[]; manual?: Manual; marks?: MarkSet }
 
 /** pairs made or split by hand last time, made again (when both sheets are still there) */
 function applyManual(plans: PairPlan[], m: Manual): PairPlan[] {
@@ -648,6 +652,7 @@ async function rememberNow(s: Session) {
       old: { paths: s.oldSet.paths, recursive: s.oldSet.recursive }, neu: { paths: s.newSet.paths, recursive: s.newSet.recursive },
       when: Date.now(), label: `${s.oldSet.label} → ${s.newSet.label}`, counts, zones: s.zones, manual: s.manual,
       reviewed: s.pairs.filter((p) => p.reviewed).map(tickKey),
+      ...(Object.keys(s.marks).length ? { marks: s.marks } : {}),
     });
     await rr.setSettings({ recent: list.slice(0, 12) });
   } catch { /* not important */ }
@@ -705,3 +710,26 @@ export function unpair(p: Pair) {
   void sheetPictures(s, runId);
 }
 export const planToPairPublic = (p: PairPlan, i: number) => planToPair(p, i);
+
+// ---------------------------------------------------------------- hand marks (0.6.3, marks.ts)
+
+/** the marks drawn by hand on a sheet */
+export const marksOf = (p: Pair | null | undefined): HandMark[] => (p && ui.session?.marks[markKey(p)]) || [];
+/** a mark drawn on a sheet (kept with the comparison) */
+export function addMark(p: Pair, m: HandMark) {
+  const s = ui.session, k = markKey(p);
+  if (!s || !k) return;
+  s.marks[k] = [...(s.marks[k] || []), m];
+  void remember(s); bump();
+}
+/** a mark taken off (right-click), with Undo */
+export function removeMark(p: Pair, i: number) {
+  const s = ui.session, k = markKey(p);
+  const list = s?.marks[k];
+  if (!s || !list?.[i]) return;
+  const m = list[i];
+  const rest = list.filter((_, j) => j !== i);
+  if (rest.length) s.marks[k] = rest; else delete s.marks[k];
+  void remember(s); bump();
+  toast(m.kind === 'cloud' ? 'Cloud removed' : 'Highlighter box removed', undefined, 8000, { label: 'Undo', run: () => { s.marks[k] = [...(s.marks[k] || []), m]; void remember(s); bump(); } });
+}

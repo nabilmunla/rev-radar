@@ -3,14 +3,15 @@
 // The first look is the picture the comparison made (instant); zoomed in, sharp pictures of
 // what is on screen are drawn by the view engine.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
-import { ui, bump, hlMarks, realAreas, areaLabels, moveTitle, type Pair } from './model';
+import { ui, bump, realAreas, areaLabels, moveTitle, type Pair } from './model';
 import { viewer, pooled, onEngineRestart } from './engines';
 import { fileArg, type EngineClient } from '../engine/rpc';
 import { engineFor, shown as shownOn, backEngine, has, anyHas, opened as openedOn, notOpened, keepPairs, letGoIfHeavy, putWarm, takeWarm, releaseWarm, type Warm } from './viewpool';
 import { SUPERSEDED } from '../engine/rpc';
-import { previewOf, addZone } from './runner';
+import { previewOf, addZone, marksOf, addMark, removeMark } from './runner';
+import { hitMark, cloudArcs, type HandMark } from './marks';
 import { Icon } from './icons';
-import { paperTint, TINT, inMark, normRect, type Spot } from './highlight';
+import { paperTint, TINT, normRect, type Spot } from './highlight';
 import { refade } from './refade';
 
 export type Mode = 'overlay' | 'side' | 'old' | 'new';
@@ -33,7 +34,12 @@ const READY_AFTER = 3000;
 const CUT_AFTER = 8000;
 /** the highlighter's smallest fill (screen pixels): on a whole A0 sheet a 1 mm change is about 1 px */
 const HL_MIN = 24;
-/** Mark area: a drag smaller than this (screen pixels, either side) draws no area - marking goes on */
+/** hand marks (marks.ts): the cloud's purple (report.ts MARK_CLOUD - the PDF's the same), its scallop
+ *  radius on screen, the highlighter box's hairline edge */
+const CLOUD_RGB = 'rgb(142,63,176)';
+const CLOUD_R = 7;
+const HL_EDGE = 'rgba(201,154,6,0.95)';
+/** Cloud / Highlighter: a drag smaller than this (screen pixels, either side) draws no mark - marking goes on */
 const MARK_MIN = 8;
 /** the zoom the user chose (wheel, + / -) on a change, as a share of the zoom the app picked for
  *  it: the next changes are shown that much closer / farther too (a zoom on the whole sheet, with
@@ -60,7 +66,8 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
   const [busy, setBusy] = useState(false);
   /** the view engine could not open the pair's files (shown, with Try again - RR-032) */
   const [openErr, setOpenErr] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; area: number } | null>(null);
+  /** the right-click menu: a change under the pointer (area, -1: none) and / or a hand mark (mark, -1: none) */
+  const [menu, setMenu] = useState<{ x: number; y: number; area: number; mark: number } | null>(null);
   // the menu stays inside the viewer (opened near its right or bottom edge: moved in)
   const menuEl = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -476,7 +483,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
   // the right-click menu belongs to one change: N / P (or another sheet) close it
   useEffect(() => { setMenu(null); }, [ui.area, pair?.id]);
   // Mark area belongs to the sheet it was started on: another sheet stops it
-  useEffect(() => { markDrag.current = null; if (ui.marking) { ui.marking = false; bump(); } }, [pair?.id]);
+  useEffect(() => { markDrag.current = null; if (ui.marking) { ui.marking = null; bump(); } }, [pair?.id]);
 
   // Escape closes the right-click menu (and only that)
   useEffect(() => {
@@ -528,8 +535,13 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
       if (b) g.drawImage(b.bmp, v.tx + b.x * v.z, v.ty + b.y * v.z, b.w * v.z, b.h * v.z);
       const d = detail.current.get(m);
       if (d) g.drawImage(d.bmp, v.tx + d.x * v.z, v.ty + d.y * v.z, d.w * v.z, d.h * v.z);
+      // hand marks (marks.ts): the highlighter's yellow under everything, then the change areas,
+      // then the clouds and the box being drawn on top
+      const hand = marksOf(pair);
+      if (hand.length) fillSpots(g, hand.filter((k) => k.kind === 'hl').map((k) => screenBox(v, k.box)).filter(spotShown), m);
       // change areas
       if (r) drawAreas(g, v, m === 'old', m);
+      drawHand(g, v, hand);
     }
     // where the screen is, on the little map of the sheet
     const mr = miniRect.current;
@@ -540,6 +552,46 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
       mr.setAttribute('x', String(x0)); mr.setAttribute('y', String(y0));
       mr.setAttribute('width', String(Math.max(0, x1 - x0))); mr.setAttribute('height', String(Math.max(0, y1 - y0)));
     }
+  }
+
+  /** a box (sheet points) on screen, as a highlighter spot */
+  const screenBox = (v: View, b: number[]): Spot => ({ x: v.tx + b[0] * v.z, y: v.ty + b[1] * v.z, w: (b[2] - b[0]) * v.z, h: (b[3] - b[1]) * v.z, dot: false });
+  // (only what is on screen: one far off on each side made it read the whole canvas)
+  const spotShown = (p: Spot) => p.x + p.w > 0 && p.y + p.h > 0 && p.x < paneW && p.y < size.h;
+  /** the highlighter's yellow in these spots: the exact tint (paper only) - or, while the view moves
+   *  or flickers, the quick fill (blue ink a shade darker under it for that moment; reading the
+   *  canvas back every frame made a high-resolution screen stutter) */
+  function fillSpots(g: CanvasRenderingContext2D, spots: Spot[], m: 'overlay' | 'old' | 'new') {
+    if (!spots.length) return;
+    // (a scan shown as issued: its paper is a light grey - 220-235 - not white)
+    if (!moving.current && !flicker) { paperTint(g, spots, dpr(), m !== 'overlay' && r?.scan ? 200 : undefined); return; }
+    g.save();
+    g.globalCompositeOperation = 'darken';
+    g.fillStyle = `rgb(${TINT.join(',')})`;
+    for (const p of spots) { roundRect(g, p.x, p.y, p.w, p.h, p.dot ? Math.min(p.w, p.h) / 2 : 4); g.fill(); }
+    g.restore();
+  }
+  /** the hand marks on top: a purple cloud; the highlighter box's hairline amber edge (with Highlight
+   *  on, its yellow is the change boxes' - the edge tells it apart); the box being drawn, dashed */
+  function drawHand(g: CanvasRenderingContext2D, v: View, hand: HandMark[]) {
+    const md = markDrag.current;
+    if (!hand.length && !md) return;
+    g.save();
+    for (const k of hand) {
+      const s = screenBox(v, k.box);
+      if (!spotShown({ ...s, x: s.x - 10, y: s.y - 10, w: s.w + 20, h: s.h + 20 })) continue;
+      if (k.kind === 'hl') { g.lineWidth = 1; g.strokeStyle = HL_EDGE; g.strokeRect(s.x, s.y, s.w, s.h); continue; }
+      g.lineWidth = 1.6; g.strokeStyle = CLOUD_RGB;
+      g.beginPath();
+      for (const a of cloudArcs(s.x, s.y, s.x + s.w, s.y + s.h, CLOUD_R)) { g.moveTo(a.x + Math.cos(a.a0) * a.r, a.y + Math.sin(a.a0) * a.r); g.arc(a.x, a.y, a.r, a.a0, a.a1); }
+      g.stroke();
+    }
+    if (md) {
+      const b = normRect(md[0], md[1], md[2], md[3]), s = screenBox(v, b);
+      g.setLineDash([5, 4]); g.lineWidth = 1.4; g.strokeStyle = ui.marking === 'cloud' ? CLOUD_RGB : HL_EDGE;
+      g.strokeRect(s.x, s.y, s.w, s.h);
+    }
+    g.restore();
   }
 
   function drawAreas(g: CanvasRenderingContext2D, v: View, oldPane = false, m: 'overlay' | 'old' | 'new' = 'overlay') {
@@ -564,13 +616,10 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     // the highlighter (toolbar / H): the paper inside each change box goes pale yellow - first,
     // under every outline and number tag. A change too small to see on the whole sheet gets a dot
     // of HL_MIN screen pixels round it.
-    // (Mark area: only the changes overlapping the area marked on this sheet - tested on the change's
-    //  own box, so both panes of side by side highlight the same ones)
-    const mark = hlMarks.get(pair.id);
     if (ui.highlight) {
       const spots: Spot[] = [];
       r.areas.forEach((a, i) => {
-        if (a.shift || !real.has(i) || !inMark(a.box, mark)) return;
+        if (a.shift || !real.has(i)) return;
         const pad = 3, bx = back(a);
         let x = v.tx + bx[0] * v.z - pad, y = v.ty + bx[1] * v.z - pad, w = (bx[2] - bx[0]) * v.z + 2 * pad, h = (bx[3] - bx[1]) * v.z + 2 * pad;
         const dot = w < HL_MIN || h < HL_MIN;
@@ -579,28 +628,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
         // (only what is on screen: one far off on each side made it read the whole canvas)
         if (x + w > 0 && y + h > 0 && x < paneW && y < size.h) spots.push({ x, y, w, h, dot });
       });
-      // (a scan shown as issued: its paper is a light grey - 220-235 - not white)
-      if (!moving.current && !flicker) paperTint(g, spots, dpr(), m !== 'overlay' && r.scan ? 200 : undefined);
-      else {
-        // moving (dragging, wheel) or flickering: the quick fill - blue ink a shade darker under it
-        // for that moment; the exact tint comes back as soon as it stops (reading the canvas back
-        // every frame made a high-resolution screen stutter)
-        g.save();
-        g.globalCompositeOperation = 'darken';
-        g.fillStyle = `rgb(${TINT.join(',')})`;
-        for (const p of spots) { roundRect(g, p.x, p.y, p.w, p.h, p.dot ? Math.min(p.w, p.h) / 2 : 4); g.fill(); }
-        g.restore();
-      }
-      // the marked area (or the one being drawn): thin grey dots - not the moved view's blue dashes
-      const md = markDrag.current, box = md ? normRect(md[0], md[1], md[2], md[3]) : mark;
-      if (box) {
-        g.save();
-        g.setLineDash([3, 3]);
-        g.lineWidth = 1;
-        g.strokeStyle = 'rgba(80,92,90,0.9)';
-        g.strokeRect(v.tx + box[0] * v.z, v.ty + box[1] * v.z, (box[2] - box[0]) * v.z, (box[3] - box[1]) * v.z);
-        g.restore();
-      }
+      fillSpots(g, spots, m);
     }
     // a view moved on the sheet: its drawing outlined dashed, with its number and how far - drawn
     // first, under the change boxes inside it (the label half see-through: the view's own title
@@ -715,7 +743,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     if (a) { const r0 = z / autoZoom(a.box); prefRatio = Math.abs(r0 - 1) < 0.04 ? null : r0; }
     const px = (sx - v.tx) / v.z, py = (sy - v.ty) / v.z;
     view.current = { z, tx: sx - px * z, ty: sy - py * z };
-    if (ui.highlight) moved();
+    if (tinting()) moved();
     force((x) => x + 1);
     requestPictures();
   }
@@ -725,6 +753,8 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
   /** the view is being moved (drag, wheel): the highlighter takes its quick fill meanwhile */
   const moving = useRef(false);
   const still = useRef(0);
+  /** a yellow is on the sheet (Highlight, or a highlighter mark): moving the view takes the quick fill */
+  const tinting = () => ui.highlight || marksOf(pair).some((k) => k.kind === 'hl');
   const moved = () => {
     moving.current = true;
     clearTimeout(still.current);
@@ -746,7 +776,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     setMenu(null);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     // marking: the left button draws the box (the middle one still moves the sheet)
-    if (ui.marking && e.button === 0 && pair) { const p = toSheet(e); markDrag.current = [p[0], p[1], p[0], p[1]]; return; }
+    if (ui.marking && e.button === 0 && pair?.neu) { const p = toSheet(e); markDrag.current = [p[0], p[1], p[0], p[1]]; return; }
     drag.current = { x: e.clientX, y: e.clientY, tx: view.current.tx, ty: view.current.ty, moved: false };
   };
   const onMove = (e: React.PointerEvent) => {
@@ -755,7 +785,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
       const p = toSheet(e);
       md[2] = p[0]; md[3] = p[1];
       // (the quick fill while it moves: the exact tint reads the canvas back - every move would stutter)
-      if (ui.highlight) moved();
+      moved();
       draw();
       return;
     }
@@ -765,7 +795,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
     view.current = { ...view.current, tx: d.tx + dx, ty: d.ty + dy };
-    if (ui.highlight) moved();
+    if (tinting()) moved();
     draw();
   };
   const hit = (e: React.MouseEvent, noMoves = false): number => {
@@ -792,10 +822,10 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
       const p = toSheet(e), z = view.current.z;
       md[2] = p[0]; md[3] = p[1];
       // (a click or a tiny drag draws nothing: marking goes on - Esc or the button stops it)
-      if (Math.abs(md[2] - md[0]) * z < MARK_MIN || Math.abs(md[3] - md[1]) * z < MARK_MIN || !pair) { draw(); return; }
-      hlMarks.set(pair.id, normRect(md[0], md[1], md[2], md[3]));
-      ui.marking = false;
-      bump();
+      if (Math.abs(md[2] - md[0]) * z < MARK_MIN || Math.abs(md[3] - md[1]) * z < MARK_MIN || !pair || !ui.marking) { draw(); return; }
+      const kind = ui.marking;
+      ui.marking = null;
+      addMark(pair, { kind, box: normRect(md[0], md[1], md[2], md[3]) });
       force((x) => x + 1);
       return;
     }
@@ -815,9 +845,11 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
     e.preventDefault();
     // (not a moved view: leaving its whole box out would hide every change there on every sheet)
     const i = hit(e, true);
-    if (i < 0) { setMenu(null); return; }
+    // (a hand mark under the pointer: it can be taken off)
+    const at = toSheet(e), k = pair ? hitMark(marksOf(pair), at[0], at[1]) : -1;
+    if (i < 0 && k < 0) { setMenu(null); return; }
     const rc = wrap.current!.getBoundingClientRect();
-    setMenu({ x: e.clientX - rc.left, y: e.clientY - rc.top, area: i });
+    setMenu({ x: e.clientX - rc.left, y: e.clientY - rc.top, area: i, mark: k });
   };
 
   const handlers = { onWheel, onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onDoubleClick: onDbl, onContextMenu: onCtx };
@@ -842,7 +874,7 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
       {!pair && <div className="viewer-empty">Pick a sheet on the left</div>}
       <canvas ref={cv} className="vcanvas" style={{ width: paneW, height: size.h, left: 0, cursor: ui.marking ? 'crosshair' : undefined }} {...handlers} />
       {eff === 'side' && <canvas ref={cv2} className="vcanvas" style={{ width: paneW, height: size.h, left: paneW + 2, cursor: ui.marking ? 'crosshair' : undefined }} {...handlers} />}
-      {pair && ui.marking && <div className="vtag vtag-mark">Drag a box round the part to highlight - Esc stops</div>}
+      {pair && ui.marking && <div className="vtag vtag-mark">Drag a box round the part to {ui.marking === 'cloud' ? 'cloud' : 'highlight'} - Esc stops</div>}
       {eff === 'side' && <div className="vsplit" style={{ left: paneW }} />}
       {pair && eff === 'side' && <><div className="vtag" style={{ left: 10 }}>Old issue</div><div className="vtag" style={{ left: paneW + 12 }}>New issue</div></>}
       {pair && hasOld && hasNew && eff !== 'side' && (eff !== 'overlay' || flicker) && <div className="vtag" style={{ left: 10 }}>{label(showMode(1))}{flicker && eff === 'overlay' ? ' (flicker)' : ''}</div>}
@@ -869,12 +901,18 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
       )}
       {tooHeavy && <div className="vtag removed" style={{ left: 10, top: 40 }}>Too heavy to draw here - the comparison's own picture is shown (zoom is not sharp)</div>}
       {openErr && !tooHeavy && <div className="vtag removed vtag-act" style={{ left: 10, top: 40 }}>The sheet's file{hasOld && hasNew ? 's' : ''} could not be opened for viewing{pair?.result ? ' - the comparison\'s own picture is shown, zoom is not sharp' : ''}: {openErr.replace(/^Error:\s*/, '').slice(0, 140)} <button className="link" onClick={() => { setOpenErr(null); opened.current = ''; setEpoch((x) => x + 1); }}>Try again</button></div>}
-      {menu && pair?.result && (
+      {menu && pair && (
         <div className="ctxmenu" ref={menuEl} style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-          <div className="ctxhead">Change {areaLabels(pair)[menu.area]}</div>
-          <button onClick={() => { addZone(pair, pair.result!.areas[menu.area].box); setMenu(null); }}><Icon n="zone" size={15} /> Leave this spot out on every sheet this size</button>
-          <button onClick={() => { addZone(pair, pair.result!.areas[menu.area].box, true); setMenu(null); }}><Icon n="zone" size={15} /> Leave this spot out on all sheets</button>
-          <button onClick={() => { onMode('side'); setMenu(null); }}><Icon n="side" size={15} /> Show side by side</button>
+          {menu.area >= 0 && pair.result?.areas[menu.area] && <>
+            <div className="ctxhead">Change {areaLabels(pair)[menu.area]}</div>
+            <button onClick={() => { addZone(pair, pair.result!.areas[menu.area].box); setMenu(null); }}><Icon n="zone" size={15} /> Leave this spot out on every sheet this size</button>
+            <button onClick={() => { addZone(pair, pair.result!.areas[menu.area].box, true); setMenu(null); }}><Icon n="zone" size={15} /> Leave this spot out on all sheets</button>
+            <button onClick={() => { onMode('side'); setMenu(null); }}><Icon n="side" size={15} /> Show side by side</button>
+          </>}
+          {menu.mark >= 0 && marksOf(pair)[menu.mark] && <>
+            <div className="ctxhead">Your {marksOf(pair)[menu.mark].kind === 'cloud' ? 'cloud' : 'highlighter box'}</div>
+            <button onClick={() => { removeMark(pair, menu.mark); setMenu(null); }}><Icon n="x" size={15} /> Remove this {marksOf(pair)[menu.mark].kind === 'cloud' ? 'cloud' : 'highlighter box'}</button>
+          </>}
         </div>
       )}
     </div>

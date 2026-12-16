@@ -12,15 +12,6 @@ export function normRect(ax: number, ay: number, bx: number, by: number): number
   return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
 }
 
-/**
- * The highlighter's marked area (Mark area): a change is highlighted when its box (new-sheet points)
- * overlaps the area - edges that touch count, so does a box round the whole area. No area: every change.
- * (Its box, never the padded screen spot or the old pane's moved-back box: both panes agree.)
- */
-export function inMark(box: number[], mark: number[] | null | undefined): boolean {
-  if (!mark) return true;
-  return box[0] <= mark[2] && box[2] >= mark[0] && box[1] <= mark[3] && box[3] >= mark[1];
-}
 
 /** the highlighter colour (the paper turns this) */
 export const TINT = [255, 240, 160] as const;

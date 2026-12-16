@@ -1,4 +1,10 @@
 {
+  "0.6.3": {
+    "New features": [
+      "Drawings: mark a sheet yourself - Cloud (Shift + C) or Highlighter (Shift + H), then drag a box. Marks are kept with the comparison and go into the clouded PDF; right-click one to remove it",
+      "Drawings: the 0.6.2 Mark area option (only the changes in a box highlighted) is replaced by these marks of your own - Highlight is again for the whole sheet"
+    ]
+  },
   "0.6.2": {
     "New features": [
       "Drawings: with Highlight on, Mark area (or Shift + H) lets you drag a box round part of a sheet - only the changes in or touching it are highlighted. Clear area highlights the whole sheet again"

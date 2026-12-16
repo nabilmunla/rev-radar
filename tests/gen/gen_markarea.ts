@@ -1,5 +1,5 @@
-// Mark area (0.6.2) fixture: one A3 sheet, old and new, with two changes far apart - a note added
-// near the top left, lines added near the bottom right. tests/e2e-markarea.mjs marks the left one.
+// Hand marks fixture (0.6.2 Mark area, 0.6.3 Cloud / Highlighter): one A3 sheet, old and new, with two
+// changes far apart - a note added near the top left, lines added near the bottom right (tests/e2e-handmarks.mjs).
 //   npx tsx tests/gen/gen_markarea.ts <outDir>   (writes old/PRJ-AR-GA-02001.pdf, new/PRJ-AR-GA-02001.pdf)
 import fs from 'node:fs';
 import path from 'node:path';

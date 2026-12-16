@@ -85,7 +85,7 @@ export function App() {
 
   const s = st.session;
   const newComparison = () => { leave(); releasePictures(); ui.session = null; ui.selected = null; bump(); };
-  const again = () => { if (!s) return; void startSession(s.oldSet, s.newSet, { zones: s.zones, manual: s.manual, reviewed: s.pairs.filter((p) => p.reviewed).map(tickKey) }); };
+  const again = () => { if (!s) return; void startSession(s.oldSet, s.newSet, { zones: s.zones, manual: s.manual, reviewed: s.pairs.filter((p) => p.reviewed).map(tickKey), marks: s.marks }); };
 
   return (
     <div className="app">

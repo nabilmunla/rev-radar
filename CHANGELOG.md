@@ -2,6 +2,14 @@
 
 What changed in each version of Rev Radar (the same notes the app shows after an update).
 
+## 0.6.3
+
+### New features
+
+- Drawings: mark a sheet yourself - Cloud (Shift + C) or Highlighter (Shift + H), then drag a box. Marks are kept with the comparison and go into the clouded PDF; right-click one to remove it
+- Drawings: the 0.6.2 Mark area option (only the changes in a box highlighted) is replaced by these marks of your own - Highlight is again for the whole sheet
+
+
 ## 0.6.2
 
 ### New features
