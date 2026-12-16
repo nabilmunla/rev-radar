@@ -5,7 +5,7 @@ import './styles.css';
 import { App } from './App';
 import { rr } from './api';
 import { ui, bump, realAreas, stepAreas, tinyFrom, textGroups, groupOfArea, hasFigures, isFigText, needsReview } from './model';
-import { readSet, sideLabels, startSession } from './runner';
+import { readSet, sideLabels, startSession, compareAgain } from './runner';
 import { startBoq, exportBoqExcel, leaveBoq, visible, boqGroups, isFigure, itemCount } from './boqrun';
 import { startDocs, exportDocsExcel, leaveDocs, docVisible, docGroups } from './docsrun';
 import { exportExcel, exportPdf } from './exporting';
@@ -42,6 +42,8 @@ createRoot(document.getElementById('root')!).render(<Guard><App /></Guard>);
     void startSession({ label: lo, paths: oldPaths, recursive, files: fo }, { label: ln, paths: newPaths, recursive, files: fn });
     return [fo.length, fn.length];
   },
+  /** (0.6.5 T1 tests) Settings > Save and compare again, without the settings change it needs on screen */
+  again() { void compareAgain(); },
   state() {
     const s = ui.session;
     return s ? { phase: s.phase, note: s.note, zones: s.zones.length, selected: s.pairs.find((p) => p.id === ui.selected)?.key ?? null, area: ui.area, areaFig: (() => { const p = s.pairs.find((x) => x.id === ui.selected); return !!p && ui.area >= 0 && !!p.result?.areas[ui.area]?.text.some(isFigText); })(), filter: ui.filter, todo: s.pairs.filter((p) => needsReview(p) && !p.reviewed).length, figs: s.pairs.filter((p) => p.status === 'changed' && hasFigures(p)).length, groups: [...textGroups(s.pairs).values()].map((g) => g.sheets.length),

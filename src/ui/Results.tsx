@@ -277,7 +277,7 @@ export function Results() {
       if (t?.tagName === 'INPUT' && (t as HTMLInputElement).type === 'range' && e.key.startsWith('Arrow')) return;
       if (document.querySelector('.scrim')) return;
       // Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z): the clouds and highlighter boxes drawn or taken off (by the key's place too)
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) { e.preventDefault(); undoMark(e.code === 'KeyY' || e.shiftKey); return; }
+      if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) { e.preventDefault(); undoMark(e.code === 'KeyY' || e.shiftKey); return; }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (t?.tagName === 'INPUT') t.blur();
       // [ and ] by the key's place as well: on other keyboard layouts they are not those letters

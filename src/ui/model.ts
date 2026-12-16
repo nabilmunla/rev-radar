@@ -80,6 +80,9 @@ export interface Session {
   manual: Manual;
   /** clouds and highlighter boxes drawn by hand, by the new sheet (marks.ts markKey), kept for reopening */
   marks: import('./marks').MarkSet;
+  /** the ticks and marks this run was started with, until they are put back on its sheets (after the
+   *  pairing): compared again before that, they are what is carried - not the run's still empty ones */
+  pending?: { reviewed?: string[]; marks?: import('./marks').MarkSet };
   started: number;
   finished?: number;
   phase: 'reading' | 'pairing' | 'comparing' | 'done' | 'stopped';

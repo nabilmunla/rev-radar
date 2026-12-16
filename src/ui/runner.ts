@@ -122,6 +122,8 @@ let runId = 0;
 export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zones?: Zone[]; manual?: Manual; reviewed?: string[]; marks?: MarkSet }) {
   endRuns(); // (DECISIONS 148c: what runs for the session on screen ends first - every caller)
   const my = ++runId;
+  // (0.6.5) the session on screen compared again with its own marks: its Ctrl+Z history goes on
+  const carry = keep?.marks && ui.session && keep.marks === ui.session.marks ? ui.session.id : '';
   // the same two issues compared before (picked again, not opened from Recent): what was done
   // then - ticks, left-out spots, hand pairs - is kept, not wiped
   if (!keep) {
@@ -129,7 +131,7 @@ export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zo
     if (my !== runId) return;
     if (r) keep = { zones: r.zones, manual: r.manual, reviewed: r.reviewed, marks: r.marks };
   }
-  const s: Session = { id: Math.random().toString(36).slice(2), oldSet, newSet, pairs: [], zones: keep?.zones || [], manual: { hand: [...(keep?.manual?.hand || [])], split: [...(keep?.manual?.split || [])] }, marks: {}, started: performance.now(), phase: 'reading', settings: { ...ui.settings } };
+  const s: Session = { id: Math.random().toString(36).slice(2), oldSet, newSet, pairs: [], zones: keep?.zones || [], manual: { hand: [...(keep?.manual?.hand || [])], split: [...(keep?.manual?.split || [])] }, marks: {}, pending: { reviewed: keep?.reviewed, marks: keep?.marks }, started: performance.now(), phase: 'reading', settings: { ...ui.settings } };
   dropPictures(ui.session);
   ui.session = s; ui.selected = null; ui.area = -1; ui.filter = 'all'; ui.search = '';
   ui.marking = null;
@@ -164,6 +166,8 @@ export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zo
     // hand marks: back on the same new sheets; a sheet issued again since loses them - and is named
     const back = restoreMarks(keep?.marks, s.pairs);
     s.marks = back.marks;
+    delete s.pending;
+    if (carry) carryMarkSteps(carry, s.id, new Set(s.pairs.map(markKey).filter(Boolean)));
     if (back.reissued.length) toast(`Your marks on ${back.reissued.length} sheet${back.reissued.length === 1 ? ' were' : 's were'} taken off: ${back.reissued.length === 1 ? 'it was' : 'they were'} issued again since (${back.reissued.slice(0, 3).join(', ')}${back.reissued.length > 3 ? ' …' : ''})`, 'warn', 12000);
     s.phase = 'comparing'; s.note = '';
     // (the overview of all sheets first: they fill in as they are compared)
@@ -176,6 +180,15 @@ export async function startSession(oldSet: SetInfo, newSet: SetInfo, keep?: { zo
     s.phase = 'stopped'; s.note = 'Stopped: ' + String((e as Error)?.message || e);
     bump();
   }
+}
+/** Settings > Save and compare again: the same two issues again, with what was done on them kept */
+export function compareAgain() {
+  const s = ui.session;
+  if (!s) return;
+  // (pressed again before this run put its ticks and marks back - still reading, or stopped then: those
+  // it was started with, or they would be lost for good; the Ctrl+Z history ends there)
+  const p = s.pending;
+  return startSession(s.oldSet, s.newSet, { zones: s.zones, manual: s.manual, reviewed: p ? p.reviewed : s.pairs.filter((x) => x.reviewed).map(tickKey), marks: p ? p.marks : s.marks });
 }
 
 /** what to do about a file that can't be read */
@@ -723,7 +736,18 @@ function putMarks(s: Session, k: string, list: HandMark[]) {
   if (list.length) s.marks[k] = list; else delete s.marks[k];
   void remember(s); bump();
 }
+/** compared again (compareAgain): the steps of the session replaced go on in the new one - those of
+ *  sheets still there with the same new file; a sheet issued again since has lost its marks, and its steps go */
+function carryMarkSteps(from: string, to: string, keys: Set<string>) {
+  for (const list of [markUndo, markRedo]) {
+    const kept = list.filter((st) => st.session !== from || keys.has(st.k));
+    kept.forEach((st) => { if (st.session === from) st.session = to; });
+    list.splice(0, list.length, ...kept);
+  }
+}
 function markStep(s: Session, p: Pair, k: string, what: string, after: HandMark[]): MarkStep {
+  // (a removal's toast and its Undo are for that step only: a new step takes them away)
+  ui.toast = ui.toast.filter((t) => t.key !== 'markundo');
   const st: MarkStep = { session: s.id, k, sheet: p.key, what, before: s.marks[k] || [], after };
   markUndo.push(st); if (markUndo.length > MARK_STEPS) markUndo.shift();
   markRedo.length = 0;
@@ -743,11 +767,13 @@ export function removeMark(p: Pair, i: number) {
   if (!s || !list?.[i]) return;
   const what = list[i].kind === 'cloud' ? 'cloud' : 'highlighter box';
   const st = markStep(s, p, k, what + ' removal', list.filter((_, j) => j !== i));
-  toast(what === 'cloud' ? 'Cloud removed' : 'Highlighter box removed', undefined, 8000, { label: 'Undo', run: () => { if (markUndo[markUndo.length - 1] === st) undoMark(); } });
+  toast(what === 'cloud' ? 'Cloud removed' : 'Highlighter box removed', undefined, 8000, { label: 'Undo', run: () => { if (markUndo[markUndo.length - 1] === st) undoMark(); } }, 'markundo');
 }
 /** Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z): the last mark drawn or taken off, back or again - this comparison's only */
 export function undoMark(redo = false) {
   const s = ui.session, from = redo ? markRedo : markUndo, to = redo ? markUndo : markRedo;
+  // (compared again: the marks come back once the sheets are paired - until then the steps wait)
+  if (s && (s.phase === 'reading' || s.phase === 'pairing')) { toast(`Still ${s.phase === 'reading' ? 'reading' : 'pairing'} the sheets - Ctrl + Z works once they are listed`, 'ok', 3500, undefined, 'markundo'); return; }
   while (from.length && from[from.length - 1].session !== s?.id) from.pop();
   const st = from.pop();
   if (!s || !st) { toast(redo ? 'Nothing to redo' : 'Nothing to undo - Ctrl + Z takes back the clouds and highlighter boxes you drew or removed', 'ok', 3500, undefined, 'markundo'); return; }

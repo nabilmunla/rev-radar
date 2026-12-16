@@ -9,7 +9,7 @@ import { fileArg, type EngineClient } from '../engine/rpc';
 import { engineFor, shown as shownOn, backEngine, has, anyHas, opened as openedOn, notOpened, keepPairs, letGoIfHeavy, putWarm, takeWarm, releaseWarm, type Warm } from './viewpool';
 import { SUPERSEDED } from '../engine/rpc';
 import { previewOf, addZone, marksOf, addMark, removeMark } from './runner';
-import { hitMark, cloudArcs, type HandMark } from './marks';
+import { hitMark, cloudArcs, markKey, type HandMark } from './marks';
 import { Icon } from './icons';
 import { paperTint, TINT, normRect, type Spot } from './highlight';
 import { refade } from './refade';
@@ -482,6 +482,10 @@ export function Viewer({ pair, mode, fade, flicker, onMode, next }: { pair: Pair
 
   // the right-click menu belongs to one change: N / P (or another sheet) close it
   useEffect(() => { setMenu(null); }, [ui.area, pair?.id]);
+  // ... and to the sheet's hand marks as they were: a mark drawn, removed or undone closes it (its number
+  // would point at another mark)
+  const markList = pair ? ui.session?.marks[markKey(pair)] : undefined;
+  useEffect(() => { setMenu(null); }, [markList]);
   // Mark area belongs to the sheet it was started on: another sheet stops it
   useEffect(() => { markDrag.current = null; if (ui.marking) { ui.marking = null; bump(); } }, [pair?.id]);
 

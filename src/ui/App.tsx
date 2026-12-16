@@ -6,7 +6,7 @@ import { Home } from './Home';
 import { Results } from './Results';
 import { startEngines, engineCount, workers } from './engines';
 import { poolStarted } from './viewpool';
-import { startSession, leave, releasePictures, tickKey } from './runner';
+import { compareAgain, leave, releasePictures } from './runner';
 import { exportExcel, exportPdf, exportJob } from './exporting';
 import { BusyLine, soFar } from './busy';
 import type { ViewStuck } from './engines';
@@ -85,7 +85,7 @@ export function App() {
 
   const s = st.session;
   const newComparison = () => { leave(); releasePictures(); ui.session = null; ui.selected = null; bump(); };
-  const again = () => { if (!s) return; void startSession(s.oldSet, s.newSet, { zones: s.zones, manual: s.manual, reviewed: s.pairs.filter((p) => p.reviewed).map(tickKey), marks: s.marks }); };
+  const again = () => { void compareAgain(); };
 
   return (
     <div className="app">

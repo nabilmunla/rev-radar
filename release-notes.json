@@ -1,4 +1,9 @@
 {
+  "0.6.5": {
+    "Fixes": [
+      "Drawings: Save and compare again pressed twice in a row no longer loses your ticks and marks, and Ctrl + Z still works after it; an Undo button that did nothing is fixed"
+    ]
+  },
   "0.6.4": {
     "Fixes": [
       "Drawings: Ctrl + Z takes back the last cloud or highlighter box you drew or removed (again for the one before), Ctrl + Y redoes - in 0.6.3 a mark once drawn could only be right-clicked off"

@@ -2,6 +2,13 @@
 
 What changed in each version of Rev Radar (the same notes the app shows after an update).
 
+## 0.6.5
+
+### Fixes
+
+- Drawings: Save and compare again pressed twice in a row no longer loses your ticks and marks, and Ctrl + Z still works after it; an Undo button that did nothing is fixed
+
+
 ## 0.6.4
 
 ### Fixes
